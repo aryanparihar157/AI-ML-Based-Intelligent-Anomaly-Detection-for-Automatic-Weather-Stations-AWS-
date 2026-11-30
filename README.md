@@ -16,7 +16,9 @@ quality-control rules and machine learning.
 │   ├── generate_data.py   synthetic station data + planted faults
 │   ├── rules.py           rule based QC (range, missing, step, stuck)
 │   ├── features.py        feature engineering, neighbour comparison
-│   └── models.py          spatial check, Isolation Forest, autoencoder
+│   ├── models.py          spatial check, Isolation Forest, autoencoder
+│   ├── impute.py          estimated replacement values for faulty sensors
+│   └── io_utils.py        matches column names in uploaded files
 ├── notebooks/
 │   ├── 01_eda.ipynb       looking at the data and the fault types
 │   └── 02_detection.ipynb building and comparing the methods
@@ -82,6 +84,45 @@ Each method is good at different things. Rules handle dropouts and stuck sensors
 check handles drift, and Isolation Forest picks up noisy stretches. That's why the combination
 works much better than any single method.
 
+## Which sensor, and what it should have read
+
+The rule checks and the spatial check also say **which sensor** failed. On the test set they
+name a sensor for 367 of the 423 faults the hybrid catches, and it's the right sensor 99.7% of
+the time. Rows flagged only by Isolation Forest don't name a sensor yet.
+
+For a named faulty sensor, an **estimated replacement value** is given. Short gaps are filled
+from the station's own nearby readings. Longer faults like drift use how the neighbouring
+stations moved. Other sensors at the same station keep their readings, and the original value is
+always kept next to the estimate.
+
+Mean absolute error against the true value, on caught faults:
+
+| Sensor | Faulty reading | Estimate |
+|---|---|---|
+| Temperature (°C) | 3.71 | 1.48 |
+| Humidity (%) | 8.97 | 3.34 |
+| Pressure (hPa) | 2.83 | 0.34 |
+| Wind (m/s) | 3.40 | 2.97 |
+
+Wind improves least because most wind faults are noise, caught only by Isolation Forest, which
+doesn't name a sensor.
+
+## Dashboard
+
+Three tabs:
+
+- **Results**: pick a station, sensor and method, then see flags against the real faults,
+  estimated values, and the comparison tables.
+- **Live replay**: step through the test period hour by hour (next hour, next 6 hours, next day)
+  as if readings were arriving live. It shows the current reading, any alert with its reason
+  and estimate, a station health score (share of clean readings in the last 24 hours) and an
+  alert log.
+- **Check a file**: upload your own CSV. Column names like `temp`, `Temperature (C)`, `rh`,
+  `pres` or `station_id` are matched automatically. Rows with text or blank values are kept and
+  flagged rather than dropped. With 3+ stations and 72+ hours each, the drift check runs too.
+  You can download every row with its flag, faulty sensor, reason and estimates, alongside your
+  original columns.
+
 ## Running it
 
 ```
@@ -101,12 +142,14 @@ Done (first half):
 - [x] Feature engineering + neighbour comparison
 - [x] Spatial check, Isolation Forest, autoencoder baseline
 - [x] Evaluation with time-based split, per fault type, multiple seeds
-- [x] Streamlit dashboard
+- [x] Streamlit dashboard (results, live replay, file upload)
+- [x] Faulty sensor named for rule and spatial flags
+- [x] Estimated replacement values for faulty sensors
 
 Remaining (second half):
 - [ ] Get real AWS data (IMD / state network) and test on it
 - [ ] LSTM autoencoder on 24h windows (the row-level autoencoder is weak)
 - [ ] Fix the spatial check's ~1 day lag after a fault clears
-- [ ] Tell the operator *which* sensor is faulty, not just which row
+- [ ] Name the faulty sensor for Isolation Forest flags too
 - [ ] Tune thresholds per station, handle new stations with little history
 - [ ] Final report and demo

@@ -78,4 +78,12 @@ def apply_rules(df):
         hits = [c for c in flags.columns if row[c]]
         return hits[0] if hits else ""
     out["rule_reason"] = flags.apply(reason, axis=1)
+
+    # which sensors failed any check, e.g. "rh_pct;temp_c"
+    per_sensor = pd.DataFrame({
+        col: flags[[c for c in flags.columns if c.startswith(col + "_")]].any(axis=1)
+        for col in SENSORS
+    })
+    out["rule_sensors"] = per_sensor.apply(
+        lambda r: ";".join(c for c in SENSORS if r[c]), axis=1)
     return out

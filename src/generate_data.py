@@ -179,7 +179,9 @@ def inject_faults(rng, df, rate=1.0):
     return df
 
 
-def generate(days=120, start="2026-08-01", seed=42, rate=1.0):
+def generate(days=120, start="2026-08-01", seed=42, rate=1.0, keep_truth=False):
+    """keep_truth=True adds true_<sensor> columns with the fault-free values
+    (used to check how good the replacement estimates are)."""
     rng = np.random.default_rng(seed)
     times = pd.date_range(start, periods=days * 24, freq="h")
     shared = shared_weather(rng, len(times))
@@ -187,7 +189,11 @@ def generate(days=120, start="2026-08-01", seed=42, rate=1.0):
     frames = []
     for st in STATIONS:
         clean = make_station(rng, *st, times, shared)
-        frames.append(inject_faults(rng, clean, rate))
+        faulty = inject_faults(rng, clean, rate)
+        if keep_truth:
+            for col in SENSORS:
+                faulty[f"true_{col}"] = clean[col].values
+        frames.append(faulty)
 
     return pd.concat(frames, ignore_index=True)
 

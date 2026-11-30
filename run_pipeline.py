@@ -24,6 +24,7 @@ from generate_data import generate
 from rules import apply_rules
 from features import build_features
 from models import SpatialCheck, IForestDetector, AutoencoderDetector
+from impute import estimate_replacements
 
 os.makedirs("data", exist_ok=True)
 os.makedirs("results", exist_ok=True)
@@ -45,8 +46,10 @@ def recall_by_type(df, col):
 
 def main():
     print("1. generating data")
-    raw = generate(days=120, seed=42)
-    raw.to_csv("data/aws_synthetic.csv", index=False)
+    raw = generate(days=120, seed=42, keep_truth=True)
+    truth_cols = [c for c in raw.columns if c.startswith("true_")]
+    # the saved dataset looks like a real station export: no truth columns
+    raw.drop(columns=truth_cols).to_csv("data/aws_synthetic.csv", index=False)
 
     print("2. rule checks")
     df = apply_rules(raw)
@@ -63,6 +66,7 @@ def main():
     sp = SpatialCheck(k=4.0).fit(train[train.rule_flag == 0])
     test["spatial_score"] = sp.score(test)
     test["spatial_flag"] = sp.predict(test)
+    test["spatial_sensors"] = sp.sensors(test)
 
     print("5. isolation forest")
     iso = IForestDetector(contamination=0.08).fit(train[feats])
@@ -96,6 +100,34 @@ def main():
         "hybrid": recall_by_type(test, "hybrid_flag"),
     }
 
+    print("7. which sensor + replacement values")
+    # sensors named by the rules and the spatial check
+    def join(a, b):
+        parts = sorted(set(filter(None, f"{a};{b}".split(";"))))
+        return ";".join(parts)
+    test["fault_sensors"] = [join(a, b) for a, b in zip(test.rule_sensors, test.spatial_sensors)]
+
+    # sensor identification: of the faults we caught, how often is the right sensor named?
+    caught = test[(test.hybrid_flag == 1) & (test.is_anomaly == 1)]
+    named = caught[caught.fault_sensors != ""]
+    right = [t in f.split(";") for t, f in zip(named.anomaly_sensor, named.fault_sensors)]
+    sensor_id = {
+        "caught_faults": int(len(caught)),
+        "sensor_named": int(len(named)),
+        "right_sensor": round(float(np.mean(right)), 3) if len(right) else None,
+    }
+
+    test = estimate_replacements(test, "fault_sensors")
+    # how close are the estimates to the true value, on faults we caught?
+    repl = {}
+    for col in ["temp_c", "rh_pct", "pressure_hpa", "wind_ms"]:
+        hit = test[(test.hybrid_flag == 1) & (test.anomaly_sensor == col)]
+        if len(hit):
+            raw_err = (hit[col].where(hit[col] != -999) - hit[f"true_{col}"]).abs().mean()
+            est_err = (hit[f"{col}_est"] - hit[f"true_{col}"]).abs().mean()
+            repl[col] = {"n": int(len(hit)), "raw_mae": round(float(raw_err), 2),
+                         "estimate_mae": round(float(est_err), 2)}
+
     summary = {
         "rows_total": int(len(df)),
         "rows_train": int(len(train)),
@@ -103,19 +135,26 @@ def main():
         "anomaly_rate_test": round(float(y.mean()), 3),
         "overall": results,
         "recall_by_type": by_type,
+        "sensor_identification": sensor_id,
+        "replacement_error": repl,
     }
     with open("results/metrics.json", "w") as f:
         json.dump(summary, f, indent=2)
 
     keep = ["timestamp", "station", "temp_c", "rh_pct", "pressure_hpa", "wind_ms", "rain_mm",
             "is_anomaly", "anomaly_type", "anomaly_sensor", "rule_flag", "rule_reason",
-            "spatial_score", "spatial_flag", "iso_score", "iso_flag", "ae_score", "ae_flag", "hybrid_flag"]
+            "spatial_score", "spatial_flag", "spatial_sensors", "rule_sensors", "iso_score", "iso_flag", "ae_score", "ae_flag", "hybrid_flag",
+            "fault_sensors", "temp_c_est", "rh_pct_est", "pressure_hpa_est", "wind_ms_est"]
     test[keep].to_csv("results/test_predictions.csv", index=False)
 
     print("\n=== overall (test set) ===")
     print(pd.DataFrame(results).T)
     print("\n=== recall by fault type ===")
     print(pd.DataFrame(by_type))
+    print("\n=== replacement estimates (mean abs error vs true value) ===")
+    print(pd.DataFrame(repl).T)
+    print("\n=== sensor identification ===")
+    print(sensor_id)
 
     make_figures(raw, test, results, by_type)
     print("\ndone, see results/ and figures/")

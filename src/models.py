@@ -15,6 +15,7 @@ Neither model uses the labels. Labels are only used for evaluation.
 """
 
 import numpy as np
+import pandas as pd
 from sklearn.ensemble import IsolationForest
 from sklearn.neural_network import MLPRegressor
 from sklearn.preprocessing import RobustScaler
@@ -43,6 +44,13 @@ class SpatialCheck:
 
     def predict(self, df):
         return (self.score(df) > self.k).astype(int)
+
+    def sensors(self, df):
+        """Which sensors are past the threshold, e.g. "temp_c" or ""."""
+        hits = pd.DataFrame({
+            c: df[f"{c}_nbr_res24"].abs() / self.sd[c] > self.k for c in self.SENSORS
+        }, index=df.index)
+        return hits.apply(lambda r: ";".join(c for c in self.SENSORS if r[c]), axis=1)
 
 
 class IForestDetector:

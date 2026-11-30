@@ -69,5 +69,32 @@
       "spike": 0.88,
       "stuck": 1.0
     }
+  },
+  "sensor_identification": {
+    "caught_faults": 423,
+    "sensor_named": 367,
+    "right_sensor": 0.997
+  },
+  "replacement_error": {
+    "temp_c": {
+      "n": 108,
+      "raw_mae": 3.71,
+      "estimate_mae": 1.48
+    },
+    "rh_pct": {
+      "n": 162,
+      "raw_mae": 8.97,
+      "estimate_mae": 3.34
+    },
+    "pressure_hpa": {
+      "n": 123,
+      "raw_mae": 2.83,
+      "estimate_mae": 0.34
+    },
+    "wind_ms": {
+      "n": 26,
+      "raw_mae": 3.4,
+      "estimate_mae": 2.97
+    }
   }
 }
